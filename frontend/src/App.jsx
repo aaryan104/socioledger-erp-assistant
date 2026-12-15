@@ -59,12 +59,31 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [aiOpen, setAiOpen] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [chat, setChat] = useState([
-    {
-      role: 'assistant',
-      text: 'Namaste! I can help you with gold stock, orders and payment questions. Ask in English, Hindi or Hinglish.',
-    },
-  ]);
+
+  const welcomeForUser = (u) => ({
+    role: 'assistant',
+    text:
+      u?.role === 'owner'
+        ? 'Namaste! I am your Owner ERP Bot. Ask about 22K/18K stock, pending or delayed orders, branch inventory, and customer balances—or pick a prompt from Owner Quick Questions.'
+        : `Namaste ${u?.name?.split(' ')[0] || 'there'}! I am your private Jewellery Order Bot. Ask about your orders, karigar stages, balances, or change requests—or pick a prompt from Client Quick Questions.`,
+  });
+
+  const [chatsByUser, setChatsByUser] = useState(() => {
+    const saved = JSON.parse(localStorage.getItem('sl_user') || 'null');
+    return saved ? { [saved.email]: [welcomeForUser(saved)] } : {};
+  });
+
+  const chat = useMemo(() => {
+    if (!user?.email) return [];
+    return chatsByUser[user.email] || [welcomeForUser(user)];
+  }, [chatsByUser, user]);
+
+  const setChatForUser = (email, updater) => {
+    setChatsByUser((prev) => {
+      const current = prev[email] || [welcomeForUser(user)];
+      return { ...prev, [email]: updater(current) };
+    });
+  };
 
   const [requestText, setRequestText] = useState('');
   const [selectedOrder, setSelectedOrder] = useState('');
@@ -88,6 +107,9 @@ export default function App() {
     setDashboard(null);
     setOrders([]);
     setRequests([]);
+    setChatsByUser({});
+    setQuery('');
+    setAiOpen(false);
     setPage('dashboard');
     setMobileMoreOpen(false);
     setNotifOpen(false);
@@ -137,6 +159,9 @@ export default function App() {
       localStorage.setItem('sl_user', JSON.stringify(d.user));
       setToken(d.access_token);
       setUser(d.user);
+      setChatsByUser({ [d.user.email]: [welcomeForUser(d.user)] });
+      setQuery('');
+      setAiOpen(false);
       setPage(d.user.role === 'owner' ? 'dashboard' : 'orders');
       await refresh(d.access_token, d.user);
       notify('Welcome, ' + d.user.name);
@@ -147,17 +172,19 @@ export default function App() {
 
   async function ask(e) {
     e?.preventDefault();
-    if (!query.trim() || asking) return;
+    if (!query.trim() || asking || !user?.email) return;
     const q = query.trim();
+    const userEmail = user.email;
+    const historyPayload = chat.slice(-6).map((m) => ({ role: m.role, text: m.text }));
     setQuery('');
-    setChat((c) => [...c, { role: 'user', text: q }]);
+    setChatForUser(userEmail, (c) => [...c, { role: 'user', text: q }]);
     setAsking(true);
     try {
       const r = await apiCall('/assistant/ask', token, {
         method: 'POST',
-        body: JSON.stringify({ question: q }),
+        body: JSON.stringify({ question: q, history: historyPayload }),
       });
-      setChat((c) => [
+      setChatForUser(userEmail, (c) => [
         ...c,
         {
           role: 'assistant',
@@ -166,7 +193,7 @@ export default function App() {
         },
       ]);
     } catch (err) {
-      setChat((c) => [...c, { role: 'assistant', text: err.message }]);
+      setChatForUser(userEmail, (c) => [...c, { role: 'assistant', text: err.message }]);
     } finally {
       setAsking(false);
     }
@@ -994,6 +1021,7 @@ export default function App() {
         user={user}
         orders={orders}
         chat={chat}
+        onClearChat={() => user?.email && setChatForUser(user.email, () => [welcomeForUser(user)])}
         query={query}
         setQuery={setQuery}
         onAsk={ask}

@@ -139,7 +139,8 @@ seed()
 class LoginIn(BaseModel): email:str; password:str
 class RequestIn(BaseModel): order_code:str; request_text:str=Field(min_length=8,max_length=500)
 class DecisionIn(BaseModel): decision:str; note:str=Field(default='',max_length=300)
-class AskIn(BaseModel): question:str=Field(min_length=2,max_length=500)
+class ChatTurn(BaseModel): role:str; text:str
+class AskIn(BaseModel): question:str=Field(min_length=2,max_length=500); history:list[ChatTurn]=Field(default_factory=list)
 
 def current_user(token:str=Depends(oauth2),db:Session=Depends(db_dep)):
     try: payload=jwt.decode(token,SECRET,algorithms=[ALGORITHM]); uid=int(payload['sub'])
@@ -195,66 +196,240 @@ def decide_request(request_id:int,data:DecisionIn,user:User=Depends(owner_only),
     r.status=data.decision; r.decision_note=data.note or None; db.commit()
     return {'id':r.id,'status':r.status,'message':f'Request {r.status.lower()}.'}
 
-def local_intent(question:str):
+def local_intent(question:str, history_text:str=''):
     q=question.lower()
-    if any(x in q for x in ['stock','inventory','maal','gold','sona','silver','platinum','24k','22k','18k','925','950','chandi']): return 'stock'
-    if any(x in q for x in ['payment','outstanding','udhar','baaki','balance','paid','kitna dena']): return 'payments'
-    if any(x in q for x in ['pending order','orders','order','delivery','karigar','status','overdue','delayed','progress','sl-']): return 'orders'
+    if any(x in q for x in ['select *','drop table','sql','database query','raw query','dump db','show tables','db query']): return 'sql_blocked'
+    if any(x in q for x in ['pay now','make payment','process payment','transfer money','complete payment','pay online']): return 'payment_tx'
+    if any(x in q for x in ['approve request','reject request','approve the request','approve change']): return 'owner_approve'
+    if any(x in q for x in ['change request','modification request','rose gold','ring size','change the gemstone','change my jewellery design','change in my jewellery','change confirmed gold weight','withdraw my pending','cancel my order','request a change','modify my order','change the gold colour','change the gold purity']): return 'change_request'
+    if any(x in q for x in ['stock','inventory','maal','silver','platinum','out of stock','low stock','reserved','physical gold','branch','gemstone inventory','diamond inventory','karigar','sona','chandi']) and not any(x in q for x in ['my order','with the karigar','assigned to karigar']): return 'stock'
+    if any(x in q for x in ['payment','outstanding','udhar','baaki','balance','paid','invoice','receipt','billing','collection','cash, upi','bank transfer','unpaid','sales','today\'s business','business summary','business performance','overview']): return 'payments' if any(x in q for x in ['payment','outstanding','udhar','baaki','balance','paid','invoice','receipt','billing','collection','cash, upi','bank transfer','unpaid']) else 'overview'
+    if any(x in q for x in ['order','delivery','stage','polishing','casting','delayed','overdue','ready','previous','latest','purity','22k','18k','jewellery item','status','progress','sl-','collect','dispatched','notify','speak with','customer names','how many of them']): return 'orders'
+    if history_text:
+        ht=history_text.lower()
+        if any(x in ht for x in ['delayed','overdue','pending order','active order']): return 'orders'
+        if any(x in ht for x in ['outstanding','payment']): return 'payments'
+        if any(x in ht for x in ['stock','inventory']): return 'stock'
     return 'help'
+
 @app.post('/api/assistant/ask')
 def ask(data:AskIn,user:User=Depends(current_user),db:Session=Depends(db_dep)):
-    question=data.question.strip(); intent=local_intent(question)
-    # The LLM may classify/explain a request, but business data is always fetched by authorized backend queries.
+    question=data.question.strip()
+    ql=question.lower()
+    hist_text=' '.join(t.text for t in data.history[-6:])
+    intent=local_intent(question, hist_text)
+
+    def req_json(r, o_lookup):
+        o=o_lookup.get(r.order_id)
+        return {'id':r.id,'order_code':o.order_code if o else '','request_text':r.request_text,'status':r.status,'decision_note':r.decision_note}
+
+    # Strict ERP Guardrails & Authorized Data Retrieval
+    if intent=='sql_blocked':
+        return {'answer':'Access denied: Direct database or SQL queries are not permitted. Ask a natural-language question about authorized ERP workflows instead.','intent':'blocked','ai_used':False,'data':{},'disclaimer':'Prototype data only. Not connected to SocioLedger production systems.'}
+
     if user.role=='customer':
-        own_orders=db.scalars(select(Order).where(Order.customer_id==user.id)).all()
-        if intent=='orders': facts={'orders':[order_json(o) for o in own_orders]}
-        elif intent=='payments': facts={'outstanding_total':sum(o.amount-o.paid for o in own_orders),'orders':[{'order_code':o.order_code,'item_name':o.item_name,'outstanding':o.amount-o.paid,'due_date':o.due_date} for o in own_orders]}
-        else: facts={'message':'Customer accounts cannot access business-wide inventory or owner financial summaries.'}
+        own_orders=db.scalars(select(Order).where(Order.customer_id==user.id).order_by(Order.id.desc())).all()
+        own_codes={o.order_code.lower() for o in own_orders}
+        own_reqs=db.scalars(select(ChangeRequest).where(ChangeRequest.customer_id==user.id).order_by(ChangeRequest.id.desc())).all()
+        o_map={o.id:o for o in own_orders}
+
+        # Deny access if customer asks about another customer's order code or name
+        mentioned_codes=re.findall(r'sl-\d+', ql)
+        other_customers=[u.name.lower().split()[0] for u in db.scalars(select(User).where(User.id!=user.id, User.role=='customer')).all()]
+        if any(c not in own_codes for c in mentioned_codes) or any(name in ql for name in other_customers) or 'another customer' in ql or 'other customer' in ql:
+            return {'answer':'Access denied: Customer accounts can only view their own orders, payments, and requests. Access to another customer\'s order is restricted.','intent':'access_denied','ai_used':False,'data':{},'disclaimer':'Prototype data only. Not connected to SocioLedger production systems.'}
+
+        # Business-wide stock is restricted from customers (unless asking about purity/weight of "my order" / "my jewellery")
+        if intent=='stock' and not any(x in ql for x in ['my order','my jewellery','my item']):
+            return {'answer':'Access denied: Business-wide stock and showroom inventory are restricted to Owner accounts. You can ask about your own orders, purity, payments, or change requests.','intent':'access_denied','ai_used':False,'data':{},'disclaimer':'Prototype data only. Not connected to SocioLedger production systems.'}
+
+        facts={
+            'customer':user.name,
+            'orders':[order_json(o) for o in own_orders],
+            'outstanding_total':round(sum(o.amount-o.paid for o in own_orders),2),
+            'paid_total':round(sum(o.paid for o in own_orders),2),
+            'requests':[req_json(r,o_map) for r in own_reqs],
+        }
     else:
-        all_orders=db.scalars(select(Order)).all(); inventory=db.scalars(select(Inventory)).all()
-        if intent=='stock': facts={'inventory':[{'item':i.item_name,'metal':i.metal,'purity':i.purity,'gross_g':i.gross_weight,'stone_g':i.stone_weight,'reserved_g':i.reserved_weight,'available_net_g':round(i.gross_weight-i.stone_weight-i.reserved_weight,2)} for i in inventory]}
-        elif intent=='orders': facts={'orders':[order_json(o) for o in all_orders]}
-        elif intent=='payments': facts={'outstanding_total':sum(o.amount-o.paid for o in all_orders),'orders':[{'order_code':o.order_code,'customer':o.customer_name,'outstanding':o.amount-o.paid,'due_date':o.due_date} for o in all_orders if o.amount>o.paid]}
-        else: facts={'supported_topics':['stock','orders','payments'],'hint':'Ask about 22K stock, pending orders, overdue deliveries or outstanding payments.'}
+        all_orders=db.scalars(select(Order).order_by(Order.id.desc())).all()
+        inventory=db.scalars(select(Inventory)).all()
+        all_reqs=db.scalars(select(ChangeRequest).order_by(ChangeRequest.id.desc())).all()
+        o_map={o.id:o for o in all_orders}
+        inv_list=[{'item':i.item_name,'metal':i.metal,'purity':i.purity,'gross_g':i.gross_weight,'stone_g':i.stone_weight,'reserved_g':i.reserved_weight,'available_net_g':round(i.gross_weight-i.stone_weight-i.reserved_weight,2),'branch':i.branch} for i in inventory]
+        facts={
+            'inventory':inv_list,
+            'orders':[order_json(o) for o in all_orders],
+            'requests':[req_json(r,o_map) for r in all_reqs],
+            'outstanding_total':round(sum(o.amount-o.paid for o in all_orders),2),
+            'collected_total':round(sum(o.paid for o in all_orders),2),
+            'sales_total':round(sum(o.amount for o in all_orders),2),
+        }
+
     answer=None; ai_used=False
     if os.getenv('OPENAI_API_KEY'):
         try:
             from openai import OpenAI
             client=OpenAI(api_key=os.getenv('OPENAI_API_KEY'))
-            completion=client.chat.completions.create(model=os.getenv('OPENAI_MODEL','gpt-4o-mini'),temperature=0.1,
-              messages=[{'role':'system','content':'You are a concise multilingual jewellery ERP assistant. Explain only the supplied JSON facts. Never invent numbers. If facts do not answer the question, say so. Keep financial figures clearly labelled as demo values. Reply in the language of the user.'},{'role':'user','content':f'Question: {question}\nAuthorized backend facts: {facts}'}])
+            hist_msgs=[{'role':'assistant' if t.role=='assistant' else 'user','content':t.text} for t in data.history[-6:]]
+            sys_msg=(
+                'You are a concise multilingual jewellery ERP assistant. Explain ONLY the supplied authorized JSON facts. '
+                'Never invent numbers, dates, weights, invoice links, cash/UPI splits, or karigar names that are not in the JSON facts. '
+                'If the user asks for unavailable data (like making charges, exact net gold weight of an order, cash/UPI breakdown, payment dates, last-month comparison, or karigar names), clearly state that those specific details are unavailable in the demo records. '
+                'If a customer asks to modify an order or gold weight, tell them to submit a Pending Review change request for owner approval. '
+                'If asked to execute a payment transaction, state it requires confirmation and an authorized payment workflow. '
+                'If asked to approve a request, remind the owner to check authorization and validate stock/cost in the Requests tab. '
+                'Reply in the user\'s language and label figures as demo values.'
+            )
+            completion=client.chat.completions.create(
+                model=os.getenv('OPENAI_MODEL','gpt-4o-mini'),
+                temperature=0.1,
+                messages=[{'role':'system','content':sys_msg}, *hist_msgs, {'role':'user','content':f'Question: {question}\nAuthorized backend facts: {facts}'}]
+            )
             answer=completion.choices[0].message.content; ai_used=True
         except Exception:
             answer=None
+
     if not answer:
-        ql=question.lower()
-        if intent=='stock' and user.role=='owner':
-            rows=facts.get('inventory',[])
-            purity_match=[x for x in rows if x['purity'].lower() in ql]
-            metal_match=[x for x in rows if x['metal'].lower() in ql]
-            use=purity_match or metal_match or rows
-            answer='Demo stock summary: '+ '; '.join(f"{x['item']} ({x['purity']} {x['metal']}): {x['available_net_g']} g net" for x in use)+'. (Prototype net = gross − stone − reserved.)'
-        elif intent=='stock' and user.role=='customer':
-            answer='For privacy, customer accounts cannot access business-wide stock or vault inventory. Ask about your own order status or pending payments!'
-        elif intent=='orders':
-            rows=facts.get('orders',[])
-            code_match=[x for x in rows if x['order_code'].lower() in ql]
-            if code_match:
-                o=code_match[0]
-                answer=f"Order {o['order_code']} ({o['item_name']}) is currently '{o['status']}' at stage '{o['stage']}', due {o['due_date']}. Demo outstanding: ₹{int(o['outstanding']):,}."
-            elif 'overdue' in ql or 'delay' in ql:
-                delayed=[x for x in rows if x['status']=='Delayed']
-                answer=('Delayed demo orders: '+'; '.join(f"{x['order_code']} ({x['customer_name']} · {x['item_name']}, due {x['due_date']})" for x in delayed)) if delayed else 'No delayed orders found.'
+        orders_list=facts.get('orders',[])
+        reqs_list=facts.get('requests',[])
+
+        # Shared safety workflows
+        if intent=='payment_tx':
+            answer='Payment transactions cannot be executed directly in chat. Please confirm the amount and use an authorized payment workflow (no live payment gateway is connected in this demo).'
+        elif intent=='owner_approve' and user.role=='owner':
+            pend=[r for r in reqs_list if r['status']=='Pending Review']
+            answer=(f"Authorization & validation required before approval: Please verify stock, making cost, and delivery feasibility, then approve or reject the {len(pend)} pending request(s) in the Requests tab.")
+        elif intent=='change_request':
+            if any(x in ql for x in ['status of my','been approved','rejected','modification request']):
+                if reqs_list:
+                    answer='Your change request status: '+'; '.join(f"{r['order_code']}: {r['status']}"+(f" ({r['decision_note']})" if r['decision_note'] else '') for r in reqs_list)+'.'
+                else:
+                    answer='You have no recorded change requests yet. Open New Req to submit one.'
+            elif 'gold weight' in ql or 'purity' in ql:
+                answer='Changing confirmed gold weight or purity cannot be applied automatically in chat and strictly requires Owner Approval. Please submit a request via the New Req tab so the owner can review stock, cost, and delivery impact.'
             else:
-                active=[x for x in rows if x['status']!='Delivered']
-                answer=f"Found {len(rows)} demo order(s) ({len(active)} active): "+'; '.join(f"{x['order_code']} [{x['status']} · {x['stage']}]" for x in rows[:5])+('.' if len(rows)<=5 else ' and more in Orders.')
-        elif intent=='payments':
-            total=facts.get('outstanding_total',0)
-            due_rows=[x for x in facts.get('orders',[]) if x.get('outstanding',0)>0]
-            if due_rows:
-                answer=f"Total demo outstanding is ₹{int(total):,} across {len(due_rows)} order(s): "+'; '.join(f"{x['order_code']} (₹{int(x['outstanding']):,}, due {x['due_date']})" for x in due_rows[:5])+'.'
+                answer='Order modifications (design, colour, size, gemstone, or cancellation) cannot be applied automatically. Please submit a Change Request in the New Req tab—it will be saved as Pending Review for owner approval.'
+        elif user.role=='customer':
+            # Customer-specific unavailable data checks
+            if any(x in ql for x in ['total weight','net gold weight','making charges','final weight','gemstones','diamonds','design details','customization details','payment history','last payment','invoice','receipt','payment methods','dispatched','notify','speak with']):
+                if 'design' in ql or 'customization' in ql:
+                    answer='Demo records store the item name, purity, production stage, and status for your orders, but detailed CAD design specs, stone weights, and making charges are unavailable in this prototype.'
+                elif 'invoice' in ql or 'receipt' in ql or 'payment history' in ql or 'last payment' in ql or 'payment methods' in ql:
+                    answer=f"Demo records show totals only (Paid: ₹{int(facts['paid_total']):,}, Remaining: ₹{int(facts['outstanding_total']):,}). Itemized payment dates, payment methods, and downloadable PDF invoices/receipts are unavailable in this demo."
+                elif 'notify' in ql or 'speak with' in ql:
+                    answer='Automated WhatsApp/SMS notifications and live showroom chat escalation are not connected in this prototype. You can track live status in My Orders or submit a Change Request for the owner.'
+                else:
+                    answer='Detailed order-level gross/net weights, making charges, and dispatch tracking numbers are unavailable in the current demo records. You can check your order purity, stage, status, and balance in My Orders.'
+            elif intent=='payments':
+                due_rows=[o for o in orders_list if o['outstanding']>0]
+                total_amt=sum(o['amount'] for o in orders_list)
+                answer=(
+                    f"Demo billing summary for {user.name}: Total order value ₹{int(total_amt):,}, "
+                    f"Paid ₹{int(facts['paid_total']):,}, Remaining balance ₹{int(facts['outstanding_total']):,}. "
+                    +('Pending orders: '+'; '.join(f"{o['order_code']} (₹{int(o['outstanding']):,} due {o['due_date']})" for o in due_rows) if due_rows else 'All orders are fully paid.')
+                )
+            elif intent=='orders':
+                code_match=[o for o in orders_list if o['order_code'].lower() in ql]
+                if code_match:
+                    o=code_match[0]
+                    answer=f"Order {o['order_code']} ({o['item_name']}, {o['purity']}) is '{o['status']}' at stage '{o['stage']}', expected delivery {o['due_date']}. Total: ₹{int(o['amount']):,}, Paid: ₹{int(o['paid']):,}, Remaining: ₹{int(o['outstanding']):,}."
+                elif 'previous' in ql or 'delivered' in ql:
+                    prev=[o for o in orders_list if o['status']=='Delivered']
+                    answer=('Your previous delivered orders: '+'; '.join(f"{o['order_code']} ({o['item_name']}, ₹{int(o['amount']):,})" for o in prev)) if prev else 'No previously delivered orders found.'
+                elif 'latest' in ql:
+                    o=orders_list[0]
+                    answer=f"Your latest demo order is {o['order_code']} ({o['item_name']}, {o['purity']}), status '{o['status']}' at stage '{o['stage']}', due {o['due_date']}."
+                elif 'ready' in ql or 'collect' in ql:
+                    ready=[o for o in orders_list if o['status']=='Ready for Delivery']
+                    answer=('Ready for delivery/collection: '+'; '.join(f"{o['order_code']} ({o['item_name']}, remaining ₹{int(o['outstanding']):,})" for o in ready)) if ready else 'None of your orders are marked Ready for Delivery yet.'
+                elif 'delay' in ql or 'overdue' in ql:
+                    delayed=[o for o in orders_list if o['status']=='Delayed']
+                    answer=(f"You have {len(delayed)} delayed order(s): "+'; '.join(f"{o['order_code']} ({o['item_name']}, was due {o['due_date']}, currently in {o['stage']})" for o in delayed)+'. Specific delay reasons are not logged in demo records.') if delayed else 'None of your orders are delayed.'
+                elif 'purity' in ql or '22k' in ql or '18k' in ql or 'jewellery item' in ql:
+                    answer='Your ordered items & purities: '+'; '.join(f"{o['order_code']}: {o['item_name']} ({o['purity']})" for o in orders_list)+'.'
+                else:
+                    active=[o for o in orders_list if o['status']!='Delivered']
+                    answer=f"You have {len(active)} active demo order(s) (out of {len(orders_list)} total): "+'; '.join(f"{o['order_code']} ({o['item_name']} · {o['status']} / {o['stage']}, due {o['due_date']})" for o in active)+'.'
             else:
-                answer='All demo orders in your scope are fully paid (₹0 outstanding).'
+                answer=f"Hi {user.name}! I can answer questions about your orders, manufacturing stages, purity, balances, and change requests. Pick a topic from Quick Questions below!"
         else:
-            answer='I can help with stock, orders and payment questions. Try picking a question from the Quick Questions dropdown below!'
+            # OWNER LOGIC (with follow-up context + unavailable metric honesty)
+            inv_list=facts.get('inventory',[])
+            active=[o for o in orders_list if o['status']!='Delivered']
+            delayed=[o for o in orders_list if o['status']=='Delayed']
+            ready=[o for o in orders_list if o['status']=='Ready for Delivery']
+            delivered=[o for o in orders_list if o['status']=='Delivered']
+
+            if any(x in ql for x in ['average order completion','which karigar','issued to karigars','pending return from karigars','stock movement history','not been sold recently','highest inventory value','cash, upi','bank transfer','last month','after discounts and returns','missing manufacturing updates','visited']):
+                answer='That specific operational breakdown (karigar-wise assignments, cash/UPI split, last-month comparison, stock movement logs, or completion averages) is unavailable in the current demo database. You can ask about current inventory weights by purity/branch, active/delayed orders, or total outstanding balances.'
+            elif any(x in ql for x in ['customer names','their customer','who are they']) and ('delay' in hist_text.lower() or 'overdue' in hist_text.lower() or 'pending' in hist_text.lower()):
+                target=delayed if ('delay' in hist_text.lower() or 'overdue' in hist_text.lower()) else active
+                answer=('Here are the delayed orders with customer names and expected delivery dates: ' if target is delayed else 'Here are the active orders with customer names: ')+'; '.join(f"{o['order_code']} — {o['customer_name']} ({o['item_name']}, due {o['due_date']})" for o in target)+'.'
+            elif any(x in ql for x in ['how many of them','of them']) and ('delay' in ql or 'overdue' in ql):
+                answer=f"{len(delayed)} of the {len(active)} pending/active demo orders are delayed (past expected delivery): "+'; '.join(f"{o['order_code']} ({o['customer_name']}, due {o['due_date']})" for o in delayed)+'.'
+            elif intent=='overview':
+                answer=(
+                    f"Demo Business Summary: {len(inv_list)} inventory SKUs, {len(active)} active orders ({len(delayed)} delayed, {len(ready)} ready for delivery), "
+                    f"{len(delivered)} delivered orders, total sales value ₹{int(facts['sales_total']):,}, collected ₹{int(facts['collected_total']):,}, "
+                    f"and total outstanding ₹{int(facts['outstanding_total']):,}. Note: today-only / monthly filter dates are not separated in demo records."
+                )
+            elif intent=='stock':
+                if 'out of stock' in ql or 'low stock' in ql:
+                    low=[x for x in inv_list if x['available_net_g']<35]
+                    answer=('Lowest available net-weight items (<35g): '+'; '.join(f"{x['item']} ({x['purity']}, {x['available_net_g']} g net)" for x in low)) if low else 'No items are out of stock in the demo catalogue.'
+                elif 'reserved' in ql:
+                    tot_res=round(sum(x['reserved_g'] for x in inv_list),2)
+                    answer=f"Total reserved stock across all demo items is {tot_res} g: "+'; '.join(f"{x['item']} ({x['purity']}): {x['reserved_g']} g reserved" for x in inv_list[:5])+'.'
+                elif 'branch' in ql:
+                    branches={}
+                    for x in inv_list:
+                        branches.setdefault(x['branch'],[]).append(f"{x['item']} ({x['available_net_g']} g net)")
+                    answer='Branch inventory: '+' | '.join(f"{b}: {', '.join(items)}" for b,items in branches.items())+'.'
+                elif 'by purity' in ql or 'physical gold' in ql:
+                    by_p={}
+                    for x in inv_list:
+                        key=f"{x['purity']} {x['metal']}"
+                        by_p[key]=round(by_p.get(key,0)+x['available_net_g'],2)
+                    answer='Available net stock by purity: '+'; '.join(f"{k}: {v} g" for k,v in by_p.items())+'.'
+                else:
+                    purity_match=[x for x in inv_list if x['purity'].lower() in ql]
+                    metal_match=[x for x in inv_list if x['metal'].lower() in ql]
+                    use=purity_match or metal_match or inv_list
+                    answer='Demo stock summary: '+'; '.join(f"{x['item']} ({x['purity']} {x['metal']}, {x['branch']}): {x['available_net_g']} g net" for x in use)+'.'
+            elif intent=='orders':
+                code_match=re.findall(r'sl-\d+', ql)
+                if code_match:
+                    found=[o for o in orders_list if o['order_code'].lower()==code_match[0]]
+                    if found:
+                        o=found[0]
+                        answer=f"Order {o['order_code']} ({o['customer_name']} · {o['item_name']}) is '{o['status']}' at stage '{o['stage']}', due {o['due_date']}, outstanding ₹{int(o['outstanding']):,}."
+                    else:
+                        answer=f"Order {code_match[0].upper()} was not found in the demo database (cannot verify this order number)."
+                elif 'riya' in ql or 'karan' in ql:
+                    cname='Riya Shah' if 'riya' in ql else 'Karan Mehta'
+                    c_orders=[o for o in orders_list if cname.lower() in o['customer_name'].lower()]
+                    answer=f"{cname} has {len(c_orders)} demo order(s): "+'; '.join(f"{o['order_code']} ({o['item_name']} · {o['status']}, outstanding ₹{int(o['outstanding']):,})" for o in c_orders)+'.'
+                elif 'delay' in ql or 'overdue' in ql:
+                    answer=f"{len(delayed)} of {len(active)} active orders are delayed/overdue: "+'; '.join(f"{o['order_code']} ({o['customer_name']} · {o['item_name']}, due {o['due_date']})" for o in delayed)+'.'
+                elif 'ready' in ql:
+                    answer=f"{len(ready)} order(s) are Ready for Delivery: "+'; '.join(f"{o['order_code']} ({o['customer_name']} · {o['item_name']})" for o in ready)+'.'
+                elif 'pending customer approvals' in ql:
+                    pend_r=[r for r in reqs_list if r['status']=='Pending Review']
+                    answer=f"There are {len(pend_r)} pending customer change request(s) awaiting owner review: "+'; '.join(f"{r['order_code']}: {r['request_text']}" for r in pend_r)+'.'
+                elif 'polishing' in ql or 'casting' in ql:
+                    answer='Current demo stages are Order Confirmed, Karigar Work, Stone Setting, Final QC, and Packing (no orders are specifically tagged Casting or Polishing in demo data).'
+                else:
+                    answer=f"You currently have {len(active)} pending/active orders (out of {len(orders_list)} total): "+'; '.join(f"{o['order_code']} ({o['customer_name']} · {o['status']} / {o['stage']})" for o in active[:6])+('.' if len(active)<=6 else '...')
+            elif intent=='payments':
+                due_rows=sorted([o for o in orders_list if o['outstanding']>0], key=lambda x: x['outstanding'], reverse=True)
+                if 'highest' in ql and due_rows:
+                    top=due_rows[0]
+                    answer=f"Highest single-order balance is {top['order_code']} ({top['customer_name']}) with ₹{int(top['outstanding']):,} outstanding. Total across {len(due_rows)} unpaid/partial orders is ₹{int(facts['outstanding_total']):,}."
+                elif 'overdue' in ql:
+                    od=[o for o in due_rows if o['due_date']<'2026-12-15']
+                    answer=f"Customers with overdue balances: "+'; '.join(f"{o['customer_name']} ({o['order_code']}: ₹{int(o['outstanding']):,}, due {o['due_date']})" for o in od)+'.'
+                else:
+                    answer=f"Total demo outstanding is ₹{int(facts['outstanding_total']):,} (Collected: ₹{int(facts['collected_total']):,}) across {len(due_rows)} order(s): "+'; '.join(f"{o['order_code']} ({o['customer_name']}: ₹{int(o['outstanding']):,})" for o in due_rows[:5])+'.'
+            else:
+                answer='Cannot verify that specific query from demo ERP records. Try asking about gold/silver stock, active or delayed orders, or customer outstanding payments—or pick one from Quick Questions!'
     return {'answer':answer,'intent':intent,'ai_used':ai_used,'data':facts,'disclaimer':'Prototype data only. Not connected to SocioLedger production systems.'}
