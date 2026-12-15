@@ -26,8 +26,8 @@ import { apiCall, formatDate, money } from './lib/api';
 import Jewel3DScene from './components/Jewel3DScene';
 import { PageTransition3D, StatusBadge, TiltCard3D } from './components/Motion3D';
 import LoginView from './components/LoginView';
+import FloatingAIChat from './components/FloatingAIChat';
 import {
-  AssistantSection,
   InventorySection,
   NewRequestSection,
   OrdersSection,
@@ -57,6 +57,7 @@ export default function App() {
   const [dark, setDark] = useState(() => localStorage.getItem('sl_dark') === '1');
 
   const [query, setQuery] = useState('');
+  const [aiOpen, setAiOpen] = useState(false);
   const [asking, setAsking] = useState(false);
   const [chat, setChat] = useState([
     {
@@ -216,12 +217,10 @@ export default function App() {
             { id: 'inventory', label: 'Inventory', icon: Boxes },
             { id: 'orders', label: 'Orders', icon: ClipboardList },
             { id: 'payments', label: 'Payments', icon: Wallet },
-            { id: 'assistant', label: 'AI Ask', icon: Sparkles },
             { id: 'requests', label: 'Requests', icon: RefreshCw, badge: pendingCount },
           ]
         : [
             { id: 'orders', label: 'My Orders', icon: ClipboardList },
-            { id: 'assistant', label: 'AI Ask', icon: Sparkles },
             { id: 'new-request', label: 'New Req', icon: Plus },
             { id: 'requests', label: 'Requests', icon: Clock3 },
           ],
@@ -234,7 +233,6 @@ export default function App() {
         ? [
             { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
             { id: 'orders', label: 'Orders', icon: ClipboardList },
-            { id: 'assistant', label: 'AI Ask', icon: Sparkles },
             { id: 'requests', label: 'Requests', icon: RefreshCw, badge: pendingCount },
           ]
         : navItems,
@@ -546,15 +544,11 @@ export default function App() {
                     <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight sm:text-3xl">
                       {page === 'dashboard'
                         ? `Good afternoon, ${user.name.split(' ')[0]}`
-                        : page === 'assistant'
-                        ? 'Ask your business assistant'
                         : activeNav.label}
                     </h1>
                     <p className="mt-1 text-xs text-ink-muted sm:text-sm dark:text-slate-400">
                       {page === 'dashboard'
                         ? 'Live snapshot across your jewellery stock, karigar stages, and balances.'
-                        : page === 'assistant'
-                        ? 'Ask in English, Hindi or Hinglish. Answers use authorized demo records.'
                         : 'Manage your jewellery ERP workflow across mobile and desktop.'}
                     </p>
                   </div>
@@ -564,15 +558,13 @@ export default function App() {
                       <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
                       Demo Environment
                     </span>
-                    {owner && page !== 'assistant' && (
-                      <button
-                        type="button"
-                        onClick={() => setPage('assistant')}
-                        className="gold-cta inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition active:scale-95"
-                      >
-                        <Sparkles size={15} /> Ask AI Assistant
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => setAiOpen(true)}
+                      className="gold-cta inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition active:scale-95"
+                    >
+                      <Sparkles size={15} /> Ask AI Assistant
+                    </button>
                   </div>
                 </div>
 
@@ -818,17 +810,6 @@ export default function App() {
                   <PaymentsSection orders={orders} search={search} />
                 )}
 
-                {page === 'assistant' && (
-                  <AssistantSection
-                    user={user}
-                    chat={chat}
-                    query={query}
-                    setQuery={setQuery}
-                    onAsk={ask}
-                    asking={asking}
-                  />
-                )}
-
                 {page === 'new-request' && !owner && (
                   <NewRequestSection
                     orders={orders}
@@ -1004,6 +985,19 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Persistent Bottom-Right Floating AI Assistant (Owner + Customer, Mobile + Desktop) */}
+      <FloatingAIChat
+        open={aiOpen}
+        setOpen={setAiOpen}
+        user={user}
+        orders={orders}
+        chat={chat}
+        query={query}
+        setQuery={setQuery}
+        onAsk={ask}
+        asking={asking}
+      />
 
       {/* Toast notification */}
       <AnimatePresence>

@@ -86,7 +86,7 @@ export function InventorySection({ inventory = [], search = '' }) {
               </p>
             </div>
             <div className="flex items-center gap-1.5 rounded-xl bg-slate-900/5 p-1 dark:bg-white/5">
-              {['All', 'Gold', 'Silver'].map((m) => (
+              {['All', 'Gold', 'Silver', 'Platinum'].map((m) => (
                 <button
                   key={m}
                   type="button"
@@ -209,7 +209,7 @@ export function OrdersSection({ orders = [], owner, search = '' }) {
   const [statusFilter, setStatusFilter] = useState('All');
   const [selected, setSelected] = useState(null);
 
-  const statuses = ['All', 'In Production', 'Quality Check', 'Ready for Delivery', 'Delayed'];
+  const statuses = ['All', 'In Production', 'Quality Check', 'Ready for Delivery', 'Delayed', 'Delivered'];
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

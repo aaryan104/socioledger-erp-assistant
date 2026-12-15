@@ -72,23 +72,67 @@ def db_dep():
     finally: db.close()
 def seed():
     db=SessionLocal()
-    if not db.scalar(select(User).limit(1)):
+    owner=db.scalar(select(User).where(User.email=='owner@socioledger.demo'))
+    if not owner:
         owner=User(name='Demo Owner',email='owner@socioledger.demo',password_hash=pwd.hash('Owner@123'),role='owner')
+        db.add(owner); db.commit(); db.refresh(owner)
+    c1=db.scalar(select(User).where(User.email=='riya@example.demo'))
+    if not c1:
         c1=User(name='Riya Shah',email='riya@example.demo',password_hash=pwd.hash('Customer@123'),role='customer')
+        db.add(c1); db.commit(); db.refresh(c1)
+    c2=db.scalar(select(User).where(User.email=='karan@example.demo'))
+    if not c2:
         c2=User(name='Karan Mehta',email='karan@example.demo',password_hash=pwd.hash('Customer@123'),role='customer')
-        db.add_all([owner,c1,c2]); db.commit(); db.refresh(c1); db.refresh(c2)
-        db.add_all([
-          Inventory(item_name='Classic Gold Necklace',metal='Gold',purity='22K',gross_weight=186.40,stone_weight=12.40,reserved_weight=42.00),
-          Inventory(item_name='Temple Bangles Pair',metal='Gold',purity='22K',gross_weight=124.80,stone_weight=0,reserved_weight=18.50),
-          Inventory(item_name='Diamond Pendant',metal='Gold',purity='18K',gross_weight=48.60,stone_weight=8.20,reserved_weight=10.00),
-          Inventory(item_name='Silver Payal Set',metal='Silver',purity='925',gross_weight=850.00,stone_weight=0,reserved_weight=125.00),
-        ])
-        db.add_all([
-          Order(order_code='SL-26041',customer_id=c1.id,customer_name=c1.name,item_name='22K Custom Necklace',purity='22K',status='In Production',stage='Stone Setting',due_date='2026-12-22',amount=185000,paid=100000),
-          Order(order_code='SL-26038',customer_id=c2.id,customer_name=c2.name,item_name='18K Diamond Ring',purity='18K',status='Quality Check',stage='Final QC',due_date='2026-12-18',amount=92000,paid=92000),
-          Order(order_code='SL-26035',customer_id=c1.id,customer_name=c1.name,item_name='22K Temple Earrings',purity='22K',status='Ready for Delivery',stage='Packing',due_date='2026-12-16',amount=78000,paid=50000),
-          Order(order_code='SL-26029',customer_id=c2.id,customer_name=c2.name,item_name='22K Gold Chain',purity='22K',status='Delayed',stage='Karigar Work',due_date='2026-12-12',amount=112000,paid=40000),
-        ]); db.commit()
+        db.add(c2); db.commit(); db.refresh(c2)
+
+    existing_inv={x.item_name for x in db.scalars(select(Inventory)).all()}
+    seed_inv=[
+        Inventory(item_name='Classic Gold Necklace',metal='Gold',purity='22K',gross_weight=186.40,stone_weight=12.40,reserved_weight=42.00,branch='Surat Main'),
+        Inventory(item_name='Temple Bangles Pair',metal='Gold',purity='22K',gross_weight=124.80,stone_weight=0,reserved_weight=18.50,branch='Surat Main'),
+        Inventory(item_name='Diamond Pendant',metal='Gold',purity='18K',gross_weight=48.60,stone_weight=8.20,reserved_weight=10.00,branch='Surat Main'),
+        Inventory(item_name='Silver Payal Set',metal='Silver',purity='925',gross_weight=850.00,stone_weight=0,reserved_weight=125.00,branch='Surat Main'),
+        Inventory(item_name='Bridal Kundan Choker',metal='Gold',purity='22K',gross_weight=242.50,stone_weight=34.50,reserved_weight=58.00,branch='Surat Main'),
+        Inventory(item_name='24K Sovereign Gold Bar',metal='Gold',purity='24K',gross_weight=500.00,stone_weight=0,reserved_weight=100.00,branch='Surat Main'),
+        Inventory(item_name='Solitaire Diamond Ring',metal='Gold',purity='18K',gross_weight=32.40,stone_weight=5.80,reserved_weight=6.20,branch='Ahmedabad Studio'),
+        Inventory(item_name='Daily Wear Mangalsutra',metal='Gold',purity='22K',gross_weight=94.20,stone_weight=7.40,reserved_weight=15.00,branch='Surat Main'),
+        Inventory(item_name='Platinum Couple Bands',metal='Platinum',purity='950',gross_weight=44.00,stone_weight=2.10,reserved_weight=8.00,branch='Ahmedabad Studio'),
+        Inventory(item_name='Antique Silver Thali Set',metal='Silver',purity='925',gross_weight=1250.00,stone_weight=0,reserved_weight=200.00,branch='Surat Main'),
+    ]
+    new_inv=[i for i in seed_inv if i.item_name not in existing_inv]
+    if new_inv:
+        db.add_all(new_inv); db.commit()
+
+    existing_orders={x.order_code for x in db.scalars(select(Order)).all()}
+    seed_orders=[
+        Order(order_code='SL-26044',customer_id=c1.id,customer_name=c1.name,item_name='22K Bridal Kundan Choker',purity='22K',status='In Production',stage='Karigar Work',due_date='2026-12-26',amount=265000,paid=150000),
+        Order(order_code='SL-26043',customer_id=c2.id,customer_name=c2.name,item_name='950 Platinum Couple Bands',purity='950',status='In Production',stage='Order Confirmed',due_date='2026-12-28',amount=138000,paid=50000),
+        Order(order_code='SL-26041',customer_id=c1.id,customer_name=c1.name,item_name='22K Custom Necklace',purity='22K',status='In Production',stage='Stone Setting',due_date='2026-12-22',amount=185000,paid=100000),
+        Order(order_code='SL-26038',customer_id=c2.id,customer_name=c2.name,item_name='18K Diamond Ring',purity='18K',status='Quality Check',stage='Final QC',due_date='2026-12-18',amount=92000,paid=92000),
+        Order(order_code='SL-26035',customer_id=c1.id,customer_name=c1.name,item_name='22K Temple Earrings',purity='22K',status='Ready for Delivery',stage='Packing',due_date='2026-12-16',amount=78000,paid=50000),
+        Order(order_code='SL-26033',customer_id=c1.id,customer_name=c1.name,item_name='18K Solitaire Pendant',purity='18K',status='Delayed',stage='Stone Setting',due_date='2026-12-11',amount=124000,paid=60000),
+        Order(order_code='SL-26031',customer_id=c2.id,customer_name=c2.name,item_name='925 Silver Pooja Thali',purity='925',status='Ready for Delivery',stage='Packing',due_date='2026-12-17',amount=64000,paid=64000),
+        Order(order_code='SL-26029',customer_id=c2.id,customer_name=c2.name,item_name='22K Gold Chain',purity='22K',status='Delayed',stage='Karigar Work',due_date='2026-12-12',amount=112000,paid=40000),
+        Order(order_code='SL-26025',customer_id=c1.id,customer_name=c1.name,item_name='22K Daily Mangalsutra',purity='22K',status='Delivered',stage='Packing',due_date='2026-12-08',amount=98000,paid=98000),
+        Order(order_code='SL-26022',customer_id=c2.id,customer_name=c2.name,item_name='24K Gold Coin 20g',purity='24K',status='Delivered',stage='Packing',due_date='2026-12-05',amount=156000,paid=156000),
+    ]
+    new_orders=[o for o in seed_orders if o.order_code not in existing_orders]
+    if new_orders:
+        db.add_all(new_orders); db.commit()
+
+    existing_reqs={(r.order_id,r.request_text) for r in db.scalars(select(ChangeRequest)).all()}
+    o_map={o.order_code:o for o in db.scalars(select(Order)).all()}
+    seed_reqs=[]
+    candidates=[
+        ('SL-26041',c1.id,'Requesting rose gold polish on clasp instead of matte yellow gold.','Pending Review',None),
+        ('SL-26029',c2.id,'Please prioritize delivery before 18 Dec for a family wedding.','Pending Review',None),
+        ('SL-26035',c1.id,'Upgrade screw-back lock to Bombay push-back lock.','Approved','Approved — no extra gold weight required'),
+        ('SL-26038',c2.id,'Reduce ring size from 16 to 14 after QC.','Rejected','Diamond setting finalized in QC; resizing post-delivery'),
+    ]
+    for code,cid,txt,st,note in candidates:
+        if code in o_map and (o_map[code].id,txt) not in existing_reqs:
+            seed_reqs.append(ChangeRequest(order_id=o_map[code].id,customer_id=cid,request_text=txt,status=st,decision_note=note))
+    if seed_reqs:
+        db.add_all(seed_reqs); db.commit()
     db.close()
 seed()
 
@@ -153,9 +197,9 @@ def decide_request(request_id:int,data:DecisionIn,user:User=Depends(owner_only),
 
 def local_intent(question:str):
     q=question.lower()
-    if any(x in q for x in ['stock','inventory','maal','gold','sona','22k','18k']): return 'stock'
-    if any(x in q for x in ['pending order','orders','order','delivery','karigar','status']): return 'orders'
-    if any(x in q for x in ['payment','outstanding','overdue','udhar','baaki','due']): return 'payments'
+    if any(x in q for x in ['stock','inventory','maal','gold','sona','silver','platinum','24k','22k','18k','925','950','chandi']): return 'stock'
+    if any(x in q for x in ['payment','outstanding','udhar','baaki','balance','paid','kitna dena']): return 'payments'
+    if any(x in q for x in ['pending order','orders','order','delivery','karigar','status','overdue','delayed','progress','sl-']): return 'orders'
     return 'help'
 @app.post('/api/assistant/ask')
 def ask(data:AskIn,user:User=Depends(current_user),db:Session=Depends(db_dep)):
@@ -164,7 +208,7 @@ def ask(data:AskIn,user:User=Depends(current_user),db:Session=Depends(db_dep)):
     if user.role=='customer':
         own_orders=db.scalars(select(Order).where(Order.customer_id==user.id)).all()
         if intent=='orders': facts={'orders':[order_json(o) for o in own_orders]}
-        elif intent=='payments': facts={'orders':[{'order_code':o.order_code,'outstanding':o.amount-o.paid,'due_date':o.due_date} for o in own_orders]}
+        elif intent=='payments': facts={'outstanding_total':sum(o.amount-o.paid for o in own_orders),'orders':[{'order_code':o.order_code,'item_name':o.item_name,'outstanding':o.amount-o.paid,'due_date':o.due_date} for o in own_orders]}
         else: facts={'message':'Customer accounts cannot access business-wide inventory or owner financial summaries.'}
     else:
         all_orders=db.scalars(select(Order)).all(); inventory=db.scalars(select(Inventory)).all()
@@ -183,11 +227,34 @@ def ask(data:AskIn,user:User=Depends(current_user),db:Session=Depends(db_dep)):
         except Exception:
             answer=None
     if not answer:
+        ql=question.lower()
         if intent=='stock' and user.role=='owner':
-            rows=facts.get('inventory',[]); match=[x for x in rows if any(p in question.lower() for p in [x['purity'].lower()])]
-            use=match or rows
-            answer='Demo stock summary: '+ '; '.join(f"{x['purity']} {x['metal']}: {x['available_net_g']} g available net weight" for x in use)+'. Available net weight is gross weight minus stone weight and reserved weight in this prototype.'
-        elif intent=='orders': answer='Here are the orders available to your account. Open the Orders section to see their latest recorded stage.'
-        elif intent=='payments': answer='Payment summary is calculated from the demo order records. Open Payments/Orders to review each outstanding balance.'
-        else: answer='I can help with stock, orders and payment questions. Try: “Show 22K stock”, “Which orders are pending?” or “Show outstanding payments”.'
+            rows=facts.get('inventory',[])
+            purity_match=[x for x in rows if x['purity'].lower() in ql]
+            metal_match=[x for x in rows if x['metal'].lower() in ql]
+            use=purity_match or metal_match or rows
+            answer='Demo stock summary: '+ '; '.join(f"{x['item']} ({x['purity']} {x['metal']}): {x['available_net_g']} g net" for x in use)+'. (Prototype net = gross − stone − reserved.)'
+        elif intent=='stock' and user.role=='customer':
+            answer='For privacy, customer accounts cannot access business-wide stock or vault inventory. Ask about your own order status or pending payments!'
+        elif intent=='orders':
+            rows=facts.get('orders',[])
+            code_match=[x for x in rows if x['order_code'].lower() in ql]
+            if code_match:
+                o=code_match[0]
+                answer=f"Order {o['order_code']} ({o['item_name']}) is currently '{o['status']}' at stage '{o['stage']}', due {o['due_date']}. Demo outstanding: ₹{int(o['outstanding']):,}."
+            elif 'overdue' in ql or 'delay' in ql:
+                delayed=[x for x in rows if x['status']=='Delayed']
+                answer=('Delayed demo orders: '+'; '.join(f"{x['order_code']} ({x['customer_name']} · {x['item_name']}, due {x['due_date']})" for x in delayed)) if delayed else 'No delayed orders found.'
+            else:
+                active=[x for x in rows if x['status']!='Delivered']
+                answer=f"Found {len(rows)} demo order(s) ({len(active)} active): "+'; '.join(f"{x['order_code']} [{x['status']} · {x['stage']}]" for x in rows[:5])+('.' if len(rows)<=5 else ' and more in Orders.')
+        elif intent=='payments':
+            total=facts.get('outstanding_total',0)
+            due_rows=[x for x in facts.get('orders',[]) if x.get('outstanding',0)>0]
+            if due_rows:
+                answer=f"Total demo outstanding is ₹{int(total):,} across {len(due_rows)} order(s): "+'; '.join(f"{x['order_code']} (₹{int(x['outstanding']):,}, due {x['due_date']})" for x in due_rows[:5])+'.'
+            else:
+                answer='All demo orders in your scope are fully paid (₹0 outstanding).'
+        else:
+            answer='I can help with stock, orders and payment questions. Try picking a question from the Quick Questions dropdown below!'
     return {'answer':answer,'intent':intent,'ai_used':ai_used,'data':facts,'disclaimer':'Prototype data only. Not connected to SocioLedger production systems.'}
