@@ -65,24 +65,31 @@ export default function FloatingAIChat({
 
   return (
     <>
-      {/* Persistent Bottom-Right Floating Ask AI Button (Desktop + Mobile, Owner + Customer) */}
+      {/* Persistent Bottom-Right Floating Ask AI Bot Button (Desktop + Mobile, Owner + Customer) */}
       {!open && (
         <motion.button
           type="button"
           initial={{ scale: 0.85, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
-          whileHover={{ scale: 1.05, y: -2 }}
+          whileHover={{ scale: 1.06, y: -3 }}
           whileTap={{ scale: 0.94 }}
           onClick={() => setOpen(true)}
           aria-label="Open AI Assistant"
-          className="gold-cta fixed right-4 bottom-24 z-40 flex items-center gap-2.5 rounded-full px-4 py-3.5 text-xs font-extrabold shadow-2xl md:right-6 md:bottom-6 sm:px-5"
+          className="gold-cta fixed right-4 bottom-24 z-40 flex items-center gap-2.5 rounded-full py-1.5 pr-4 pl-1.5 text-xs font-extrabold shadow-2xl md:right-6 md:bottom-6 sm:pr-5"
         >
-          <span className="relative flex h-6 w-6 items-center justify-center rounded-full bg-obsidian text-gold-bright">
-            <Sparkles size={14} />
-            <span className="absolute -top-0.5 -right-0.5 h-2 w-2 animate-ping rounded-full bg-emerald-400" />
-            <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500" />
+          <span className="relative h-10 w-10 shrink-0">
+            <img
+              src="/ai-bot.svg"
+              alt="SocioLedger AI Bot"
+              className="h-10 w-10 rounded-full object-cover shadow-md"
+            />
+            <span className="absolute -top-0.5 -right-0.5 h-3 w-3 animate-ping rounded-full bg-emerald-400" />
+            <span className="absolute -top-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-obsidian bg-emerald-500" />
           </span>
-          <span className="font-display tracking-tight">Ask AI</span>
+          <div className="text-left leading-tight">
+            <div className="font-display text-xs font-extrabold tracking-tight">Ask AI</div>
+            <div className="text-[9px] font-semibold opacity-80">Quick Bot</div>
+          </div>
         </motion.button>
       )}
 
@@ -111,9 +118,13 @@ export default function FloatingAIChat({
               {/* Chat Header */}
               <div className="flex items-center justify-between border-b border-slate-900/8 bg-gradient-to-r from-obsidian via-slate-900 to-obsidian px-4 py-3.5 text-white sm:px-5">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-gold/40 bg-gold/20 text-gold-bright">
-                    <Sparkles size={19} />
-                    <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-obsidian" />
+                  <div className="relative h-11 w-11 shrink-0">
+                    <img
+                      src="/ai-bot.svg"
+                      alt="SocioLedger AI Bot"
+                      className="h-11 w-11 rounded-full object-cover shadow-md"
+                    />
+                    <span className="absolute -top-0.5 -right-0.5 h-3 w-3 rounded-full bg-emerald-400 ring-2 ring-obsidian" />
                   </div>
                   <div className="min-w-0">
                     <div className="truncate font-display text-sm font-bold">
@@ -159,15 +170,17 @@ export default function FloatingAIChat({
                       m.role === 'user' ? 'flex-row-reverse' : ''
                     }`}
                   >
-                    <div
-                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-bold ${
-                        m.role === 'assistant'
-                          ? 'bg-amber-500/15 text-gold-deep dark:text-gold-bright'
-                          : 'bg-obsidian text-gold-bright dark:bg-gold dark:text-obsidian'
-                      }`}
-                    >
-                      {m.role === 'assistant' ? <Sparkles size={15} /> : user?.name?.[0] || 'U'}
-                    </div>
+                    {m.role === 'assistant' ? (
+                      <img
+                        src="/ai-bot.svg"
+                        alt="AI Bot"
+                        className="h-8 w-8 shrink-0 rounded-full object-cover shadow-xs"
+                      />
+                    ) : (
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-obsidian text-xs font-bold text-gold-bright dark:bg-gold dark:text-obsidian">
+                        {user?.name?.[0] || 'U'}
+                      </div>
+                    )}
                     <div
                       className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed sm:text-sm ${
                         m.role === 'user'

@@ -561,9 +561,10 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setAiOpen(true)}
-                      className="gold-cta inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition active:scale-95"
+                      className="gold-cta inline-flex items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-bold transition active:scale-95"
                     >
-                      <Sparkles size={15} /> Ask AI Assistant
+                      <img src="/ai-bot.svg" alt="" className="h-5 w-5 rounded-full" />
+                      Ask AI Assistant
                     </button>
                   </div>
                 </div>
