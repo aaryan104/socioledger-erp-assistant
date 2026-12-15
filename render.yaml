@@ -12,7 +12,5 @@ services:
         generateValue: true
       - key: DATABASE_URL
         value: sqlite:///./socioledger_demo.db
-      - key: OPENAI_API_KEY
-        sync: false
       - key: OPENAI_MODEL
         value: gpt-4o-mini
