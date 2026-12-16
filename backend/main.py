@@ -185,7 +185,8 @@ def me(user:User=Depends(current_user)): return {'id':user.id,'name':user.name,'
 @app.get('/api/dashboard')
 def dashboard(user:User=Depends(owner_only),db:Session=Depends(db_dep)):
     orders=db.scalars(select(Order)).all(); inv=db.scalars(select(Inventory)).all()
-    overdue=[order_json(o) for o in orders if o.due_date<'2026-12-15' and o.status not in ['Delivered','Cancelled']]
+    today_str=datetime.now().strftime('%Y-%m-%d')
+    overdue=[order_json(o) for o in orders if o.due_date<today_str and o.status not in ['Delivered','Cancelled']]
     outstanding=sum(o.amount-o.paid for o in orders)
     return {'stats':{'inventory_items':len(inv),'active_orders':sum(o.status not in ['Delivered','Cancelled'] for o in orders),'outstanding':outstanding,'overdue_orders':len(overdue)},'inventory':[{'id':i.id,'item_name':i.item_name,'metal':i.metal,'purity':i.purity,'gross_weight':i.gross_weight,'stone_weight':i.stone_weight,'reserved_weight':i.reserved_weight,'available_net_weight':round(i.gross_weight-i.stone_weight-i.reserved_weight,2),'branch':i.branch} for i in inv],'orders':[order_json(o) for o in orders],'alerts':overdue}
 @app.get('/api/orders')
@@ -474,7 +475,8 @@ def ask(data:AskIn,user:User=Depends(current_user),db:Session=Depends(db_dep)):
                     top=due_rows[0]
                     answer=f"Highest single-order balance is {top['order_code']} ({top['customer_name']}) with ₹{int(top['outstanding']):,} outstanding. Total across {len(due_rows)} unpaid/partial orders is ₹{int(facts['outstanding_total']):,}."
                 elif 'overdue' in ql:
-                    od=[o for o in due_rows if o['due_date']<'2026-12-15']
+                    today_str=datetime.now().strftime('%Y-%m-%d')
+                    od=[o for o in due_rows if o['due_date']<today_str]
                     answer=f"Customers with overdue balances: "+'; '.join(f"{o['customer_name']} ({o['order_code']}: ₹{int(o['outstanding']):,}, due {o['due_date']})" for o in od)+'.'
                 else:
                     answer=f"Total demo outstanding is ₹{int(facts['outstanding_total']):,} (Collected: ₹{int(facts['collected_total']):,}) across {len(due_rows)} order(s): "+'; '.join(f"{o['order_code']} ({o['customer_name']}: ₹{int(o['outstanding']):,})" for o in due_rows[:5])+'.'

@@ -55,6 +55,12 @@ export default function App() {
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [dark, setDark] = useState(() => localStorage.getItem('sl_dark') === '1');
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   const [query, setQuery] = useState('');
   const [aiOpen, setAiOpen] = useState(false);
@@ -288,6 +294,20 @@ export default function App() {
   const stats = dashboard?.stats || {};
   const activeNav = navItems.find((n) => n.id === page) || navItems[0];
   const alertCount = (dashboard?.alerts?.length || 0) + (owner ? pendingCount : 0);
+
+  const formattedDate = now.toLocaleDateString('en-IN', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  const formattedTime = now.toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const hour = now.getHours();
+  const greeting =
+    hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
   return (
     <div className="mesh-bg min-h-screen bg-background text-ink transition-colors duration-300 dark:bg-[#090d16] dark:text-slate-100">
@@ -574,11 +594,11 @@ export default function App() {
                 <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
                   <div>
                     <div className="text-[10px] font-bold tracking-[0.16em] text-gold-deep uppercase dark:text-gold-bright">
-                      Tuesday, 15 December 2026 · Surat
+                      {formattedDate} · {formattedTime} · Surat
                     </div>
                     <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight sm:text-3xl">
                       {page === 'dashboard'
-                        ? `Good afternoon, ${user.name.split(' ')[0]}`
+                        ? `${greeting}, ${user.name.split(' ')[0]}`
                         : activeNav.label}
                     </h1>
                     <p className="mt-1 text-xs text-ink-muted sm:text-sm dark:text-slate-400">
