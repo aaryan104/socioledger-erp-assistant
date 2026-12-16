@@ -395,7 +395,7 @@ export default function App() {
         </aside>
 
         {/* Main SaaS Content Area */}
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 flex-1 flex-col overflow-x-clip">
           {/* Sticky Topbar (Desktop + Mobile) */}
           <header className="sticky top-0 z-40 border-b border-slate-900/8 bg-white/80 px-4 py-3 backdrop-blur-xl sm:px-6 lg:px-8 dark:border-white/10 dark:bg-slate-950/80">
             <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3">

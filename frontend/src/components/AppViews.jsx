@@ -66,8 +66,8 @@ export function InventorySection({ inventory = [], search = '' }) {
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <TiltCard3D className="glass-card rounded-2xl p-5 lg:col-span-5">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <TiltCard3D className="glass-card min-w-0 rounded-2xl p-5 xl:col-span-5">
           <PanelHead
             title="Weight Allocation"
             sub="Available net vs. reserved vault weight (grams)"
@@ -75,7 +75,7 @@ export function InventorySection({ inventory = [], search = '' }) {
           <InventoryWeightChart inventory={filtered} />
         </TiltCard3D>
 
-        <div className="glass-card rounded-2xl p-5 lg:col-span-7">
+        <div className="glass-card min-w-0 rounded-2xl p-5 xl:col-span-7">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-base font-bold text-ink dark:text-white">
@@ -551,13 +551,13 @@ export function PaymentsSection({ orders = [], search = '' }) {
         </TiltCard3D>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <TiltCard3D className="glass-card rounded-2xl p-5 lg:col-span-5">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <TiltCard3D className="glass-card min-w-0 rounded-2xl p-5 xl:col-span-5">
           <PanelHead title="Order Cashflow" sub="Paid vs. outstanding balance per order" />
           <CashflowChart orders={filtered} />
         </TiltCard3D>
 
-        <div className="glass-card rounded-2xl p-5 lg:col-span-7">
+        <div className="glass-card min-w-0 rounded-2xl p-5 xl:col-span-7">
           <PanelHead
             title="Outstanding Payments"
             sub="Calculated from sample order amount minus paid amount"

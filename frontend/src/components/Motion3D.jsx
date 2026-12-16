@@ -30,40 +30,38 @@ export function TiltCard3D({
   const reset = () => setTilt({ rx: 0, ry: 0, gx: 50, gy: 50 });
 
   return (
-    <div className="perspective-1000">
-      <motion.div
-        initial={{ opacity: 0, y: 16, rotateX: 6 }}
-        animate={{
-          opacity: 1,
-          y: 0,
-          rotateX: tilt.rx,
-          rotateY: tilt.ry,
+    <motion.div
+      initial={{ opacity: 0, y: 16, rotateX: 6 }}
+      animate={{
+        opacity: 1,
+        y: 0,
+        rotateX: tilt.rx,
+        rotateY: tilt.ry,
+      }}
+      whileTap={onClick ? { scale: 0.985 } : undefined}
+      transition={{
+        opacity: { duration: 0.35, delay },
+        y: { duration: 0.4, delay },
+        rotateX: { type: 'spring', stiffness: 260, damping: 22 },
+        rotateY: { type: 'spring', stiffness: 260, damping: 22 },
+      }}
+      onPointerMove={handleMove}
+      onPointerLeave={reset}
+      onClick={onClick}
+      style={{ transformPerspective: 1100, transformStyle: 'preserve-3d' }}
+      className={`relative min-w-0 overflow-hidden transition-shadow duration-300 ${
+        onClick ? 'cursor-pointer' : ''
+      } ${className}`}
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+        style={{
+          background: `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, rgba(243, 190, 84, 0.16), transparent 55%)`,
         }}
-        whileTap={onClick ? { scale: 0.985 } : undefined}
-        transition={{
-          opacity: { duration: 0.35, delay },
-          y: { duration: 0.4, delay },
-          rotateX: { type: 'spring', stiffness: 260, damping: 22 },
-          rotateY: { type: 'spring', stiffness: 260, damping: 22 },
-        }}
-        onPointerMove={handleMove}
-        onPointerLeave={reset}
-        onClick={onClick}
-        style={{ transformStyle: 'preserve-3d' }}
-        className={`relative overflow-hidden transition-shadow duration-300 ${
-          onClick ? 'cursor-pointer' : ''
-        } ${className}`}
-      >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
-          style={{
-            background: `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, rgba(243, 190, 84, 0.16), transparent 55%)`,
-          }}
-        />
-        {children}
-      </motion.div>
-    </div>
+      />
+      {children}
+    </motion.div>
   );
 }
 
