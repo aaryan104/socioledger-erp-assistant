@@ -92,6 +92,14 @@ def seed():
     if not c2:
         c2=User(name='Karan Mehta',email='karan@example.demo',password_hash=pwd.hash('Customer@123'),role='customer')
         db.add(c2); db.commit(); db.refresh(c2)
+    c3=db.scalar(select(User).where(User.email=='ananya@example.demo'))
+    if not c3:
+        c3=User(name='Ananya Patel',email='ananya@example.demo',password_hash=pwd.hash('Customer@123'),role='customer')
+        db.add(c3); db.commit(); db.refresh(c3)
+    c4=db.scalar(select(User).where(User.email=='vikram@example.demo'))
+    if not c4:
+        c4=User(name='Vikram Desai',email='vikram@example.demo',password_hash=pwd.hash('Customer@123'),role='customer')
+        db.add(c4); db.commit(); db.refresh(c4)
 
     existing_inv={x.item_name for x in db.scalars(select(Inventory)).all()}
     seed_inv=[
@@ -105,6 +113,12 @@ def seed():
         Inventory(item_name='Daily Wear Mangalsutra',metal='Gold',purity='22K',gross_weight=94.20,stone_weight=7.40,reserved_weight=15.00,branch='Surat Main'),
         Inventory(item_name='Platinum Couple Bands',metal='Platinum',purity='950',gross_weight=44.00,stone_weight=2.10,reserved_weight=8.00,branch='Ahmedabad Studio'),
         Inventory(item_name='Antique Silver Thali Set',metal='Silver',purity='925',gross_weight=1250.00,stone_weight=0,reserved_weight=200.00,branch='Surat Main'),
+        Inventory(item_name='Emerald Polki Rani Haar',metal='Gold',purity='22K',gross_weight=312.80,stone_weight=46.20,reserved_weight=85.00,branch='Mumbai Flagship'),
+        Inventory(item_name='Rose Gold Tennis Bracelet',metal='Gold',purity='18K',gross_weight=28.50,stone_weight=4.10,reserved_weight=4.00,branch='Mumbai Flagship'),
+        Inventory(item_name='Antique Kadas Pair',metal='Gold',purity='22K',gross_weight=148.00,stone_weight=0,reserved_weight=30.00,branch='Ahmedabad Studio'),
+        Inventory(item_name='24K Laxmi Ganesh Coin Set',metal='Gold',purity='24K',gross_weight=250.00,stone_weight=0,reserved_weight=40.00,branch='Surat Main'),
+        Inventory(item_name='Sterling Silver Dinner Set',metal='Silver',purity='925',gross_weight=1680.00,stone_weight=0,reserved_weight=320.00,branch='Mumbai Flagship'),
+        Inventory(item_name='Platinum Solitaire Studs',metal='Platinum',purity='950',gross_weight=18.60,stone_weight=3.20,reserved_weight=2.40,branch='Ahmedabad Studio'),
     ]
     new_inv=[i for i in seed_inv if i.item_name not in existing_inv]
     if new_inv:
@@ -112,16 +126,22 @@ def seed():
 
     existing_orders={x.order_code for x in db.scalars(select(Order)).all()}
     seed_orders=[
+        Order(order_code='SL-26047',customer_id=c3.id,customer_name=c3.name,item_name='22K Emerald Polki Rani Haar',purity='22K',status='In Production',stage='Karigar Work',due_date='2026-12-29',amount=345000,paid=180000),
+        Order(order_code='SL-26046',customer_id=c4.id,customer_name=c4.name,item_name='18K Rose Gold Tennis Bracelet',purity='18K',status='In Production',stage='Stone Setting',due_date='2026-12-27',amount=162000,paid=90000),
+        Order(order_code='SL-26045',customer_id=c1.id,customer_name=c1.name,item_name='22K Antique Kadas Pair',purity='22K',status='Quality Check',stage='Final QC',due_date='2026-12-20',amount=210000,paid=160000),
         Order(order_code='SL-26044',customer_id=c1.id,customer_name=c1.name,item_name='22K Bridal Kundan Choker',purity='22K',status='In Production',stage='Karigar Work',due_date='2026-12-26',amount=265000,paid=150000),
         Order(order_code='SL-26043',customer_id=c2.id,customer_name=c2.name,item_name='950 Platinum Couple Bands',purity='950',status='In Production',stage='Order Confirmed',due_date='2026-12-28',amount=138000,paid=50000),
         Order(order_code='SL-26041',customer_id=c1.id,customer_name=c1.name,item_name='22K Custom Necklace',purity='22K',status='In Production',stage='Stone Setting',due_date='2026-12-22',amount=185000,paid=100000),
         Order(order_code='SL-26038',customer_id=c2.id,customer_name=c2.name,item_name='18K Diamond Ring',purity='18K',status='Quality Check',stage='Final QC',due_date='2026-12-18',amount=92000,paid=92000),
+        Order(order_code='SL-26036',customer_id=c3.id,customer_name=c3.name,item_name='950 Platinum Solitaire Studs',purity='950',status='Ready for Delivery',stage='Packing',due_date='2026-12-18',amount=88000,paid=88000),
         Order(order_code='SL-26035',customer_id=c1.id,customer_name=c1.name,item_name='22K Temple Earrings',purity='22K',status='Ready for Delivery',stage='Packing',due_date='2026-12-16',amount=78000,paid=50000),
         Order(order_code='SL-26033',customer_id=c1.id,customer_name=c1.name,item_name='18K Solitaire Pendant',purity='18K',status='Delayed',stage='Stone Setting',due_date='2026-12-11',amount=124000,paid=60000),
         Order(order_code='SL-26031',customer_id=c2.id,customer_name=c2.name,item_name='925 Silver Pooja Thali',purity='925',status='Ready for Delivery',stage='Packing',due_date='2026-12-17',amount=64000,paid=64000),
         Order(order_code='SL-26029',customer_id=c2.id,customer_name=c2.name,item_name='22K Gold Chain',purity='22K',status='Delayed',stage='Karigar Work',due_date='2026-12-12',amount=112000,paid=40000),
+        Order(order_code='SL-26028',customer_id=c4.id,customer_name=c4.name,item_name='22K Wedding Sherwani Buttons',purity='22K',status='Delayed',stage='Karigar Work',due_date='2026-12-13',amount=145000,paid=65000),
         Order(order_code='SL-26025',customer_id=c1.id,customer_name=c1.name,item_name='22K Daily Mangalsutra',purity='22K',status='Delivered',stage='Packing',due_date='2026-12-08',amount=98000,paid=98000),
         Order(order_code='SL-26022',customer_id=c2.id,customer_name=c2.name,item_name='24K Gold Coin 20g',purity='24K',status='Delivered',stage='Packing',due_date='2026-12-05',amount=156000,paid=156000),
+        Order(order_code='SL-26019',customer_id=c3.id,customer_name=c3.name,item_name='925 Sterling Silver Dinner Set',purity='925',status='Delivered',stage='Packing',due_date='2026-12-03',amount=118000,paid=118000),
     ]
     new_orders=[o for o in seed_orders if o.order_code not in existing_orders]
     if new_orders:
@@ -131,6 +151,8 @@ def seed():
     o_map={o.order_code:o for o in db.scalars(select(Order)).all()}
     seed_reqs=[]
     candidates=[
+        ('SL-26047',c3.id,'22K Emerald Polki Rani Haar · 18-inch Dori','Extend back dori to 20 inches with matching pearl drops','Extend back dori to 20 inches with matching pearl drops','Pending Review',None),
+        ('SL-26044',c1.id,'22K Bridal Kundan Choker · Red Meenakari Enamel','Change Meenakari border colour from red to emerald green','Change Meenakari border colour from red to emerald green','Pending Review',None),
         ('SL-26041',c1.id,'22K Custom Necklace · Matte Yellow Gold Clasp','Rose gold polish on clasp instead of matte yellow gold.','Requesting rose gold polish on clasp instead of matte yellow gold.','Pending Review',None),
         ('SL-26029',c2.id,'22K Gold Chain · Standard Delivery (12 Dec)','Prioritize delivery before 18 Dec for family wedding','Please prioritize delivery before 18 Dec for a family wedding.','Pending Review',None),
         ('SL-26035',c1.id,'22K Temple Earrings · Screw-back Lock','Bombay push-back lock upgrade','Upgrade screw-back lock to Bombay push-back lock.','Approved','Approved — no extra gold weight required'),
