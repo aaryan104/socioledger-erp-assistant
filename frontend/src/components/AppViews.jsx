@@ -796,34 +796,71 @@ export function RequestList({ rows = [], owner, onDecide }) {
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3.5">
       {rows.map((r) => (
         <div
           key={r.id}
-          className="rounded-2xl border border-slate-900/8 bg-white/75 p-4 transition hover:border-gold/35 dark:border-white/10 dark:bg-slate-900/65"
+          className="rounded-2xl border border-slate-900/8 bg-white/80 p-4 transition hover:border-gold/35 dark:border-white/10 dark:bg-slate-900/70"
         >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-start gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-2.5">
+            <div className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-gold-deep dark:text-gold-bright">
                 <RefreshCw size={16} />
               </div>
               <div>
-                <div className="text-xs font-extrabold text-ink dark:text-white">
-                  {r.order_code}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-display text-xs font-extrabold text-ink dark:text-white sm:text-sm">
+                    {r.order_code}
+                  </span>
+                  {r.customer_name && (
+                    <span className="text-xs font-semibold text-ink-muted dark:text-slate-300">
+                      · {r.customer_name}
+                    </span>
+                  )}
+                  {r.order_status && (
+                    <span className="rounded-md bg-slate-900/6 px-2 py-0.5 text-[10px] font-semibold text-ink-muted dark:bg-white/10 dark:text-slate-300">
+                      {r.order_status}
+                      {r.order_stage ? ` · ${r.order_stage}` : ''}
+                    </span>
+                  )}
                 </div>
-                <p className="mt-0.5 text-xs leading-relaxed text-ink dark:text-slate-200 sm:text-sm">
-                  {r.request_text}
-                </p>
-                {r.decision_note && (
-                  <p className="mt-1 text-[11px] text-ink-muted dark:text-slate-400">
-                    Owner note: {r.decision_note}
-                  </p>
+                {r.item_name && (
+                  <div className="text-[11px] text-ink-muted dark:text-slate-400">
+                    {r.item_name} {r.purity ? `(${r.purity})` : ''}
+                  </div>
                 )}
               </div>
             </div>
 
             <StatusBadge value={r.status} />
           </div>
+
+          {/* Old vs New Requirement Summary */}
+          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="rounded-xl border border-slate-900/8 bg-slate-900/4 p-3 dark:border-white/10 dark:bg-white/4">
+              <div className="text-[10px] font-bold tracking-wider text-ink-muted uppercase dark:text-slate-400">
+                Old Requirement
+              </div>
+              <div className="mt-1 text-xs font-medium leading-relaxed text-ink dark:text-slate-200">
+                {r.old_requirement || 'Original order specification'}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-gold/30 bg-amber-500/10 p-3">
+              <div className="text-[10px] font-bold tracking-wider text-gold-deep uppercase dark:text-gold-bright">
+                New Requirement
+              </div>
+              <div className="mt-1 text-xs font-semibold leading-relaxed text-ink dark:text-white">
+                {r.new_requirement || r.request_text}
+              </div>
+            </div>
+          </div>
+
+          {r.decision_note && (
+            <p className="mt-2.5 rounded-xl bg-slate-900/4 px-3 py-2 text-[11px] text-ink-muted dark:bg-white/5 dark:text-slate-300">
+              <b>Owner note:</b> {r.decision_note}
+            </p>
+          )}
 
           {owner && r.status === 'Pending Review' && (
             <div className="mt-3 flex flex-wrap gap-2 border-t border-slate-900/6 pt-3 dark:border-white/10">
@@ -832,14 +869,14 @@ export function RequestList({ rows = [], owner, onDecide }) {
                 onClick={() => onDecide(r.id, 'Approved')}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-700 transition hover:bg-emerald-500/25 active:scale-95 dark:text-emerald-300"
               >
-                <CheckCircle2 size={14} /> Approve
+                <CheckCircle2 size={14} /> Approve Change
               </button>
               <button
                 type="button"
                 onClick={() => onDecide(r.id, 'Rejected')}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/15 px-3.5 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-500/25 active:scale-95 dark:text-rose-300"
               >
-                <X size={14} /> Reject
+                <X size={14} /> Reject Change
               </button>
             </div>
           )}
@@ -854,16 +891,21 @@ export function NewRequestSection({
   requests = [],
   selectedOrder,
   setSelectedOrder,
+  oldRequirement,
+  setOldRequirement,
   requestText,
   setRequestText,
   onSubmit,
 }) {
+  const currentOrder = orders.find((o) => o.order_code === selectedOrder) || orders[0];
+  const isEligible = currentOrder?.status === 'In Production';
+
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
       <div className="glass-card rounded-2xl p-5 lg:col-span-6">
         <PanelHead
           title="Request an Order Change"
-          sub="Your request will be reviewed by the business owner before any modification."
+          sub="Only orders currently 'In Production' (Karigar Work / Stone Setting) can be modified."
         />
         <form onSubmit={onSubmit} className="space-y-4">
           <div>
@@ -872,32 +914,104 @@ export function NewRequestSection({
             </label>
             <select
               value={selectedOrder}
-              onChange={(e) => setSelectedOrder(e.target.value)}
+              onChange={(e) => {
+                const code = e.target.value;
+                setSelectedOrder(code);
+                const ord = orders.find((o) => o.order_code === code);
+                if (ord) {
+                  setOldRequirement(`${ord.item_name} (${ord.purity} · ${ord.stage})`);
+                }
+              }}
               className="w-full rounded-xl border border-slate-900/10 bg-white px-3.5 py-3 text-sm outline-none focus:border-gold dark:border-white/10 dark:bg-slate-900 dark:text-white"
             >
-              {orders.map((o) => (
-                <option key={o.id} value={o.order_code}>
-                  {o.order_code} · {o.item_name}
-                </option>
-              ))}
+              {orders.map((o) => {
+                const ok = o.status === 'In Production';
+                return (
+                  <option key={o.id} value={o.order_code}>
+                    {o.order_code} · {o.item_name} [{o.status} — {ok ? 'Eligible' : 'Locked'}]
+                  </option>
+                );
+              })}
             </select>
+          </div>
+
+          {currentOrder && (
+            <div
+              className={`flex items-start gap-2.5 rounded-xl border p-3 text-xs ${
+                isEligible
+                  ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+                  : 'border-rose-500/30 bg-rose-500/10 text-rose-800 dark:text-rose-300'
+              }`}
+            >
+              {isEligible ? (
+                <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
+              ) : (
+                <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+              )}
+              <div>
+                <div className="font-bold">
+                  {currentOrder.order_code} · {currentOrder.status} ({currentOrder.stage})
+                </div>
+                <div className="mt-0.5">
+                  {isEligible
+                    ? 'Eligible: This order is currently in production, so you can submit a modification request for owner review.'
+                    : `Locked: Orders in '${currentOrder.status}' status cannot accept new change requests. Only 'In Production' orders can be modified.`}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-ink-muted dark:text-slate-300">
+              Old / Current Requirement
+            </label>
+            <input
+              required
+              disabled={!isEligible}
+              maxLength={300}
+              value={oldRequirement}
+              onChange={(e) => setOldRequirement(e.target.value)}
+              placeholder="e.g. 22K Custom Necklace · Matte Yellow Gold finish"
+              className="w-full rounded-xl border border-slate-900/10 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-gold disabled:opacity-55 dark:border-white/10 dark:bg-slate-900 dark:text-white"
+            />
           </div>
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-ink-muted dark:text-slate-300">
-              Describe the change
+              New Requirement Requested
             </label>
             <textarea
               required
+              disabled={!isEligible}
               minLength={8}
               maxLength={500}
-              rows={4}
+              rows={3}
               value={requestText}
               onChange={(e) => setRequestText(e.target.value)}
-              placeholder="Example: Please change finish from yellow gold to rose gold and confirm delivery impact."
-              className="w-full rounded-xl border border-slate-900/10 bg-white p-3.5 text-sm outline-none focus:border-gold dark:border-white/10 dark:bg-slate-900 dark:text-white"
+              placeholder="Example: Change gold colour from yellow gold to rose gold and confirm delivery impact."
+              className="w-full rounded-xl border border-slate-900/10 bg-white p-3.5 text-sm outline-none focus:border-gold disabled:opacity-55 dark:border-white/10 dark:bg-slate-900 dark:text-white"
             />
           </div>
+
+          {isEligible && (oldRequirement.trim() || requestText.trim()) && (
+            <div className="rounded-xl border border-gold/30 bg-amber-500/8 p-3 text-xs">
+              <div className="mb-1.5 text-[10px] font-bold tracking-wider text-gold-deep uppercase dark:text-gold-bright">
+                Change Summary Preview (Visible to You & Owner)
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="rounded-lg bg-white/75 p-2 dark:bg-slate-900/60">
+                  <span className="block text-[10px] font-bold text-ink-muted">OLD</span>
+                  <span className="font-medium">{oldRequirement || '—'}</span>
+                </div>
+                <div className="rounded-lg bg-white/75 p-2 dark:bg-slate-900/60">
+                  <span className="block text-[10px] font-bold text-gold-deep dark:text-gold-bright">
+                    NEW
+                  </span>
+                  <span className="font-semibold">{requestText || 'Describe new change above…'}</span>
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="flex items-start gap-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 text-xs text-emerald-800 dark:text-emerald-300">
             <ShieldCheck size={16} className="mt-0.5 shrink-0" />
@@ -908,7 +1022,8 @@ export function NewRequestSection({
 
           <button
             type="submit"
-            className="gold-cta inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition active:scale-[0.99] sm:w-auto"
+            disabled={!isEligible}
+            className="gold-cta inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
           >
             <Plus size={16} /> Submit for Owner Review
           </button>
@@ -916,7 +1031,7 @@ export function NewRequestSection({
       </div>
 
       <div className="glass-card rounded-2xl p-5 lg:col-span-6">
-        <PanelHead title="Your Recent Requests" sub="Live approval status" />
+        <PanelHead title="Your Change Request Summary" sub="Old vs. new requirements & approval status" />
         <RequestList rows={requests} />
       </div>
     </div>

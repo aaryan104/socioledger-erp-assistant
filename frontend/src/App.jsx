@@ -85,6 +85,7 @@ export default function App() {
     });
   };
 
+  const [oldRequirement, setOldRequirement] = useState('');
   const [requestText, setRequestText] = useState('');
   const [selectedOrder, setSelectedOrder] = useState('');
   const [toast, setToast] = useState('');
@@ -108,6 +109,9 @@ export default function App() {
     setOrders([]);
     setRequests([]);
     setChatsByUser({});
+    setOldRequirement('');
+    setRequestText('');
+    setSelectedOrder('');
     setQuery('');
     setAiOpen(false);
     setPage('dashboard');
@@ -127,7 +131,9 @@ export default function App() {
       setOrders(o);
       setRequests(r);
       if (o.length && (!selectedOrder || !o.some((x) => x.order_code === selectedOrder))) {
-        setSelectedOrder(o[0].order_code);
+        const preferred = o.find((x) => x.status === 'In Production') || o[0];
+        setSelectedOrder(preferred.order_code);
+        setOldRequirement(`${preferred.item_name} (${preferred.purity} · ${preferred.stage})`);
       }
       if (u?.role === 'owner') {
         setDashboard(await apiCall('/dashboard', t));
@@ -206,12 +212,14 @@ export default function App() {
         method: 'POST',
         body: JSON.stringify({
           order_code: selectedOrder,
+          old_requirement: oldRequirement,
+          new_requirement: requestText,
           request_text: requestText,
         }),
       });
       setRequestText('');
       await refresh();
-      notify('Change request submitted for owner review.');
+      notify('Change request submitted with Old vs New summary for owner review.');
     } catch (err) {
       notify(err.message);
     }
@@ -844,6 +852,8 @@ export default function App() {
                     requests={requests}
                     selectedOrder={selectedOrder}
                     setSelectedOrder={setSelectedOrder}
+                    oldRequirement={oldRequirement}
+                    setOldRequirement={setOldRequirement}
                     requestText={requestText}
                     setRequestText={setRequestText}
                     onSubmit={submitRequest}

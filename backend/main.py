@@ -60,12 +60,20 @@ class ChangeRequest(Base):
     id: Mapped[int]=mapped_column(primary_key=True)
     order_id: Mapped[int]=mapped_column(ForeignKey('orders.id'))
     customer_id: Mapped[int]=mapped_column(ForeignKey('users.id'))
+    old_requirement: Mapped[Optional[str]]=mapped_column(String(300), nullable=True)
+    new_requirement: Mapped[Optional[str]]=mapped_column(String(500), nullable=True)
     request_text: Mapped[str]=mapped_column(String(500))
     status: Mapped[str]=mapped_column(String(30), default='Pending Review')
     created_at: Mapped[datetime]=mapped_column(DateTime, default=datetime.utcnow)
     decision_note: Mapped[Optional[str]]=mapped_column(String(300), nullable=True)
 
 Base.metadata.create_all(engine)
+with engine.begin() as _conn:
+    _cols={r[1] for r in _conn.exec_driver_sql("PRAGMA table_info(change_requests)").fetchall()}
+    if 'old_requirement' not in _cols:
+        _conn.exec_driver_sql("ALTER TABLE change_requests ADD COLUMN old_requirement VARCHAR(300)")
+    if 'new_requirement' not in _cols:
+        _conn.exec_driver_sql("ALTER TABLE change_requests ADD COLUMN new_requirement VARCHAR(500)")
 def db_dep():
     db=SessionLocal()
     try: yield db
@@ -119,25 +127,35 @@ def seed():
     if new_orders:
         db.add_all(new_orders); db.commit()
 
-    existing_reqs={(r.order_id,r.request_text) for r in db.scalars(select(ChangeRequest)).all()}
+    existing_reqs={r.order_id: r for r in db.scalars(select(ChangeRequest)).all()}
     o_map={o.order_code:o for o in db.scalars(select(Order)).all()}
     seed_reqs=[]
     candidates=[
-        ('SL-26041',c1.id,'Requesting rose gold polish on clasp instead of matte yellow gold.','Pending Review',None),
-        ('SL-26029',c2.id,'Please prioritize delivery before 18 Dec for a family wedding.','Pending Review',None),
-        ('SL-26035',c1.id,'Upgrade screw-back lock to Bombay push-back lock.','Approved','Approved — no extra gold weight required'),
-        ('SL-26038',c2.id,'Reduce ring size from 16 to 14 after QC.','Rejected','Diamond setting finalized in QC; resizing post-delivery'),
+        ('SL-26041',c1.id,'22K Custom Necklace · Matte Yellow Gold Clasp','Rose gold polish on clasp instead of matte yellow gold.','Requesting rose gold polish on clasp instead of matte yellow gold.','Pending Review',None),
+        ('SL-26029',c2.id,'22K Gold Chain · Standard Delivery (12 Dec)','Prioritize delivery before 18 Dec for family wedding','Please prioritize delivery before 18 Dec for a family wedding.','Pending Review',None),
+        ('SL-26035',c1.id,'22K Temple Earrings · Screw-back Lock','Bombay push-back lock upgrade','Upgrade screw-back lock to Bombay push-back lock.','Approved','Approved — no extra gold weight required'),
+        ('SL-26038',c2.id,'18K Diamond Ring · Ring Size 16','Reduce ring size from 16 to 14','Reduce ring size from 16 to 14 after QC.','Rejected','Diamond setting finalized in QC; resizing post-delivery'),
     ]
-    for code,cid,txt,st,note in candidates:
-        if code in o_map and (o_map[code].id,txt) not in existing_reqs:
-            seed_reqs.append(ChangeRequest(order_id=o_map[code].id,customer_id=cid,request_text=txt,status=st,decision_note=note))
+    for code,cid,old_req,new_req,txt,st,note in candidates:
+        if code in o_map:
+            oid=o_map[code].id
+            if oid not in existing_reqs:
+                seed_reqs.append(ChangeRequest(order_id=oid,customer_id=cid,old_requirement=old_req,new_requirement=new_req,request_text=txt,status=st,decision_note=note))
+            elif not existing_reqs[oid].old_requirement:
+                existing_reqs[oid].old_requirement=old_req
+                existing_reqs[oid].new_requirement=new_req
     if seed_reqs:
-        db.add_all(seed_reqs); db.commit()
+        db.add_all(seed_reqs)
+    db.commit()
     db.close()
 seed()
 
 class LoginIn(BaseModel): email:str; password:str
-class RequestIn(BaseModel): order_code:str; request_text:str=Field(min_length=8,max_length=500)
+class RequestIn(BaseModel):
+    order_code:str
+    old_requirement:str=Field(default='',max_length=300)
+    new_requirement:str=Field(default='',max_length=500)
+    request_text:str=Field(default='',max_length=500)
 class DecisionIn(BaseModel): decision:str; note:str=Field(default='',max_length=300)
 class ChatTurn(BaseModel): role:str; text:str
 class AskIn(BaseModel): question:str=Field(min_length=2,max_length=500); history:list[ChatTurn]=Field(default_factory=list)
@@ -178,15 +196,40 @@ def orders(user:User=Depends(current_user),db:Session=Depends(db_dep)):
 def requests(user:User=Depends(current_user),db:Session=Depends(db_dep)):
     q=select(ChangeRequest) if user.role=='owner' else select(ChangeRequest).where(ChangeRequest.customer_id==user.id)
     rows=db.scalars(q.order_by(ChangeRequest.id.desc())).all()
-    return [{'id':r.id,'order_id':r.order_id,'order_code':db.get(Order,r.order_id).order_code,'request_text':r.request_text,'status':r.status,'decision_note':r.decision_note} for r in rows]
+    out=[]
+    for r in rows:
+        o=db.get(Order,r.order_id)
+        default_old=f"{o.item_name} ({o.purity} · {o.stage})" if o else 'Original specification'
+        out.append({
+            'id':r.id,
+            'order_id':r.order_id,
+            'order_code':o.order_code if o else '',
+            'customer_name':o.customer_name if o else '',
+            'item_name':o.item_name if o else '',
+            'purity':o.purity if o else '',
+            'order_status':o.status if o else '',
+            'order_stage':o.stage if o else '',
+            'old_requirement':r.old_requirement or default_old,
+            'new_requirement':r.new_requirement or r.request_text,
+            'request_text':r.request_text,
+            'status':r.status,
+            'decision_note':r.decision_note,
+        })
+    return out
 @app.post('/api/requests')
 def create_request(data:RequestIn,user:User=Depends(current_user),db:Session=Depends(db_dep)):
     order=db.scalar(select(Order).where(Order.order_code==data.order_code))
     if not order: raise HTTPException(404,'Order not found')
     if user.role!='owner' and order.customer_id!=user.id: raise HTTPException(403,'You can only request changes to your own order')
-    r=ChangeRequest(order_id=order.id,customer_id=order.customer_id,request_text=data.request_text)
+    if order.status!='In Production':
+        raise HTTPException(409,f"Change requests are only allowed when the order is 'In Production' (Karigar Work / Stone Setting). Order {order.order_code} is currently '{order.status}' ({order.stage}).")
+    new_req=(data.new_requirement or data.request_text).strip()
+    if len(new_req)<8: raise HTTPException(422,'Please describe the new requirement in at least 8 characters.')
+    old_req=(data.old_requirement or '').strip() or f"{order.item_name} ({order.purity} · {order.stage})"
+    summary_text=f"{old_req} → {new_req}"
+    r=ChangeRequest(order_id=order.id,customer_id=order.customer_id,old_requirement=old_req,new_requirement=new_req,request_text=summary_text[:500])
     db.add(r); db.commit(); db.refresh(r)
-    return {'id':r.id,'status':r.status,'message':'Request submitted for owner review.'}
+    return {'id':r.id,'status':r.status,'old_requirement':r.old_requirement,'new_requirement':r.new_requirement,'message':'Request submitted for owner review.'}
 @app.patch('/api/requests/{request_id}')
 def decide_request(request_id:int,data:DecisionIn,user:User=Depends(owner_only),db:Session=Depends(db_dep)):
     if data.decision not in ['Approved','Rejected']: raise HTTPException(422,'Decision must be Approved or Rejected')
@@ -302,13 +345,18 @@ def ask(data:AskIn,user:User=Depends(current_user),db:Session=Depends(db_dep)):
         elif intent=='change_request':
             if any(x in ql for x in ['status of my','been approved','rejected','modification request']):
                 if reqs_list:
-                    answer='Your change request status: '+'; '.join(f"{r['order_code']}: {r['status']}"+(f" ({r['decision_note']})" if r['decision_note'] else '') for r in reqs_list)+'.'
+                    answer='Your change request status: '+'; '.join(f"{r['order_code']} [Old: {r.get('old_requirement','Original')} -> New: {r.get('new_requirement',r['request_text'])}]: {r['status']}"+(f" ({r['decision_note']})" if r['decision_note'] else '') for r in reqs_list)+'.'
                 else:
                     answer='You have no recorded change requests yet. Open New Req to submit one.'
-            elif 'gold weight' in ql or 'purity' in ql:
-                answer='Changing confirmed gold weight or purity cannot be applied automatically in chat and strictly requires Owner Approval. Please submit a request via the New Req tab so the owner can review stock, cost, and delivery impact.'
             else:
-                answer='Order modifications (design, colour, size, gemstone, or cancellation) cannot be applied automatically. Please submit a Change Request in the New Req tab—it will be saved as Pending Review for owner approval.'
+                eligible=[o['order_code'] for o in orders_list if o['status']=='In Production']
+                locked=[f"{o['order_code']} ({o['status']})" for o in orders_list if o['status']!='In Production']
+                elig_note=(f"Eligible 'In Production' orders: {', '.join(eligible)}. " if eligible else 'You currently have no orders in Production. ')
+                lock_note=(f"Locked orders (cannot modify): {', '.join(locked)}." if locked else '')
+                if 'gold weight' in ql or 'purity' in ql:
+                    answer=f"Changing confirmed gold weight or purity strictly requires Owner Approval via a Change Request in New Req (only allowed while an order is 'In Production'). {elig_note}{lock_note}"
+                else:
+                    answer=f"Order modifications cannot be applied directly in chat and are only allowed while an order is 'In Production' (Karigar Work / Stone Setting) — not when Ready for Delivery or Delivered. {elig_note}{lock_note}"
         elif user.role=='customer':
             # Customer-specific unavailable data checks
             if any(x in ql for x in ['total weight','net gold weight','making charges','final weight','gemstones','diamonds','design details','customization details','payment history','last payment','invoice','receipt','payment methods','dispatched','notify','speak with']):
